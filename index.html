@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Admin-Tel">
+    <title>Admin Telefonbuch</title>
+    
+    <style>
+        :root {
+            --primary: #007aff; /* Apple-Blau */
+            --bg: #f2f2f7;      /* Apple-Hintergrundgrau */
+            --card: #ffffff;    /* Weiß für die Boxen */
+        }
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            background-color: var(--bg);
+            margin: 0;
+            padding: env(safe-area-inset-top) 15px 20px 15px;
+            user-select: none; /* Verhindert aus Versehen Text zu markieren */
+        }
+        .header {
+            padding: 20px 0;
+            position: sticky;
+            top: 0;
+            background: var(--bg);
+            z-index: 10;
+        }
+        h1 { font-size: 28px; margin: 0 0 15px 0; }
+        input[type="text"], input[type="tel"] {
+            width: 100%;
+            padding: 12px;
+            margin-bottom: 10px;
+            border: none;
+            border-radius: 10px;
+            box-sizing: border-box;
+            font-size: 16px;
+        }
+        .search-box { background: #e3e3e8; }
+        .add-form {
+            background: var(--card);
+            padding: 15px;
+            border-radius: 15px;
+            margin-bottom: 20px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.05);
+        }
+        button {
+            width: 100%;
+            padding: 12px;
+            background: var(--primary);
+            color: white;
+            border: none;
+            border-radius: 10px;
+            font-weight: bold;
+            font-size: 16px;
+            cursor: pointer;
+        }
+        .contact-list { list-style: none; padding: 0; margin-bottom: 30px; }
+        
+        .backup-section {
+            display: flex;
+            gap: 10px;
+            margin-top: 20px;
+        }
+        .backup-btn {
+            background: #e3e3e8;
+            color: var(--primary);
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+<div class="header">
+    <h1>Admin-Kontakte</h1>
+    <input type="text" id="search" class="search-box" placeholder="Suchen nach Name oder Nummer..." oninput="render()">
+</div>
+
+<div class="add-form">
+    <input type="text" id="name" placeholder="Name (z.B. Serverraum)">
+    <input type="tel" id="phone" placeholder="Nummer (z.B. 1234)">
+    <button onclick="addContact()">Hinzufügen</button>
+</div>
+
+<ul id="list" class="contact-list"></ul>
+
+<div class="backup-section">
+    <button class="backup-btn" onclick="exportData()">💾 Backup speichern</button>
+    <button class="backup-btn" onclick="document.getElementById('importFile').click()">📂 Backup laden</button>
+    <input type="file" id="importFile" style="display: none;" accept=".json" onchange="importData(event)">
+</div>
+<script>
+    // 1. Lade gespeicherte Kontakte oder starte mit einer leeren Liste
+    let contacts = JSON.parse(localStorage.getItem('admin_contacts')) || [];
+
+    // 2. Kontakt hinzufügen
+    function addContact() {
+        const name = document.getElementById('name').value;
+        const phone = document.getElementById('phone').value;
+        if(name && phone) {
+            contacts.push({ id: Date.now(), name, phone });
+            save();
+            document.getElementById('name').value = '';
+            document.getElementById('phone').value = '';
+            render();
+        }
+    }
+
+    // 3. Kontakt löschen
+    function deleteContact(id) {
+        if(confirm("Diesen Kontakt wirklich löschen?")) {
+            contacts = contacts.filter(c => c.id !== id);
+            save();
+            render();
+        }
+    }
+
+    // 4. Im lokalen Speicher (Offline) ablegen
+    function save() {
+        localStorage.setItem('admin_contacts', JSON.stringify(contacts));
+    }
+
+    // 5. Backups speichern
+    function exportData() {
+        if(contacts.length === 0) {
+            alert("Keine Kontakte zum Exportieren vorhanden.");
+            return;
+        }
+        const dataStr = JSON.stringify(contacts, null, 2);
+        const blob = new Blob([dataStr], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "admin_telefonbuch_backup.json";
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+    }
+
+    // 6. Backups laden
+    function importData(event) {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            try {
+                const importedContacts = JSON.parse(e.target.result);
+                if (Array.isArray(importedContacts)) {
+                    if(confirm("Möchtest du das Backup laden? Deine aktuellen Nummern werden überschrieben.")) {
+                        contacts = importedContacts;
+                        save();
+                        render();
+                        alert("Backup erfolgreich geladen!");
+                    }
+                } else {
+                    alert("Fehler: Ungültiges Format.");
+                }
+            } catch (error) {
+                alert("Fehler beim Lesen der Datei.");
+            }
+        };
+        reader.readAsText(file);
+        event.target.value = '';
+    }
+
+    // 7. Die Liste auf dem Bildschirm anzeigen und filtern
+    function render() {
+        const searchTerm = document.getElementById('search').value.toLowerCase();
+        const listElement = document.getElementById('list');
+        listElement.innerHTML = '';
+
+        contacts
+            .filter(c => c.name.toLowerCase().includes(searchTerm) || c.phone.includes(searchTerm))
+            .sort((a, b) => a.name.localeCompare(b.name))
+            .forEach(c => {
+                listElement.innerHTML += `
+                    <li class="contact-item">
+                        <div class="contact-info">
+                            <b>${c.name}</b>
+                            <span>${c.phone}</span>
+                        </div>
+                        <button class="delete-btn" onclick="deleteContact(${c.id})">Löschen</button>
+                    </li>
+                `;
+            });
+    }
+
+    // 8. Beim Start einmal die Liste laden
+    render();
+</script>
+</body>
+</html>
